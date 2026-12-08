@@ -6,6 +6,7 @@ import { showError } from './formatters.js';
 import { initDrawer } from './drawer.js';
 import { initModals } from './modals.js';
 import { initMenu } from './menu.js';
+import { initMonthly } from './monthly-ui.js';
 import { initServiceWorker } from './sw-register.js';
 
 function handleTransactionInput(type) {
@@ -80,6 +81,7 @@ function init() {
     initDrawer();
     initModals();
     initMenu();
+    initMonthly();
     initTransactionListeners();
     initLifecycleListeners();
     initServiceWorker();

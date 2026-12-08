@@ -509,6 +509,18 @@ export function closeConfirm() {
     els.modalConfirmContent.classList.add('scale-90');
 }
 
+export function openCustomConfirm({ title, message, confirmLabel = 'Confirm', onConfirm }) {
+    closeMenu();
+    confirmContext = { type: 'custom', onConfirm };
+    els.confirmTitle.innerText = title;
+    els.confirmMessage.innerText = message;
+    els.btnConfirmYes.innerText = confirmLabel;
+
+    els.modalConfirm.classList.remove('opacity-0', 'pointer-events-none');
+    els.modalConfirmContent.classList.remove('scale-90');
+    els.modalConfirmContent.classList.add('scale-100');
+}
+
 // --- Initialize Event Listeners ---
 export function initModals() {
     // Setup listeners
@@ -581,7 +593,12 @@ export function initModals() {
 
     if (els.btnConfirmYes) {
         els.btnConfirmYes.addEventListener('click', () => {
-            if (confirmContext.type === 'delete') {
+            if (confirmContext.type === 'custom') {
+                if (typeof confirmContext.onConfirm === 'function') {
+                    confirmContext.onConfirm();
+                }
+                closeConfirm();
+            } else if (confirmContext.type === 'delete') {
                 deleteCategory(confirmContext.catId);
                 updateUI();
                 closeConfirm();
