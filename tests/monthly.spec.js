@@ -32,7 +32,6 @@ test.describe('Monthly Budget Planner', () => {
   });
 
   test('launches in Daily mode and toggles cleanly between Daily and Monthly', async ({ page }) => {
-    // Default launch is Daily
     await expect(page.locator('#btn-mode-daily')).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('#btn-mode-monthly')).toHaveAttribute('aria-selected', 'false');
     await expect(page.locator('#daily-view-content')).toBeVisible();
@@ -40,7 +39,6 @@ test.describe('Monthly Budget Planner', () => {
     await expect(page.locator('#btn-overview')).toBeVisible();
     await expect(page.locator('#view-monthly')).toBeHidden();
 
-    // Switch to Monthly
     await page.click('#btn-mode-monthly');
     await expect(page.locator('#btn-mode-daily')).toHaveAttribute('aria-selected', 'false');
     await expect(page.locator('#btn-mode-monthly')).toHaveAttribute('aria-selected', 'true');
@@ -50,7 +48,6 @@ test.describe('Monthly Budget Planner', () => {
     await expect(page.locator('#btn-overview')).toBeHidden();
     await expect(page.locator('#reset-date-display')).toBeHidden();
 
-    // Switch back to Daily
     await page.click('#btn-mode-daily');
     await expect(page.locator('#daily-view-content')).toBeVisible();
     await expect(page.locator('#history-drawer')).toBeVisible();
@@ -59,8 +56,14 @@ test.describe('Monthly Budget Planner', () => {
     await expect(page.locator('#balance-display')).toHaveText('$18.00');
   });
 
-  test('renders blank slate initially and saves monthly income live', async ({ page }) => {
+  test('renders combined top card without duplicate overview category rows', async ({ page }) => {
     await page.click('#btn-mode-monthly');
+
+    await expect(page.locator('#monthly-summary-card')).toBeVisible();
+    await expect(page.locator('#monthly-summary-card #monthly-income-input')).toBeVisible();
+    await expect(page.locator('#monthly-summary-card #monthly-allocation-banner')).toBeVisible();
+    await expect(page.locator('#monthly-summary-card #monthly-overview-hero')).toBeVisible();
+    await expect(page.locator('#monthly-overview-categories')).toHaveCount(0);
 
     await expect(page.locator('#monthly-income-input')).toHaveValue('');
     await expect(page.locator('#monthly-empty-state')).toBeVisible();
@@ -75,29 +78,84 @@ test.describe('Monthly Budget Planner', () => {
     expect(stored.categories).toEqual([]);
   });
 
-  test('adds, edits, and deletes categories including decimal percentages', async ({ page }) => {
+  test('auto-expands newly added categories, collapses on reload, and allows multiple open simultaneously', async ({ page }) => {
     await page.click('#btn-mode-monthly');
     await page.fill('#monthly-income-input', '4000');
 
-    // Add category with decimal percentage
+    // Newly added categories auto-expand
     await addMonthlyCategoryViaUI(page, 'Savings', '12.5');
-    await expect(page.locator('#monthly-empty-state')).toBeHidden();
+    await addMonthlyCategoryViaUI(page, 'Housing', '50');
 
-    const card = page.locator('#monthly-categories-list .monthly-category-card').first();
+    const savingsCard = page.locator('.monthly-category-card').nth(0);
+    const housingCard = page.locator('.monthly-category-card').nth(1);
+
+    await expect(savingsCard.locator('.monthly-category-header')).toHaveAttribute('aria-expanded', 'true');
+    await expect(savingsCard.locator('.monthly-category-body')).toBeVisible();
+    await expect(housingCard.locator('.monthly-category-header')).toHaveAttribute('aria-expanded', 'true');
+    await expect(housingCard.locator('.monthly-category-body')).toBeVisible();
+
+    // Reload -> collapsed by default (expansion state is in-memory only)
+    await page.reload();
+    await page.click('#btn-mode-monthly');
+
+    await expect(savingsCard.locator('.monthly-category-header')).toHaveAttribute('aria-expanded', 'false');
+    await expect(savingsCard.locator('.monthly-category-body')).toBeHidden();
+    await expect(housingCard.locator('.monthly-category-header')).toHaveAttribute('aria-expanded', 'false');
+    await expect(housingCard.locator('.monthly-category-body')).toBeHidden();
+
+    // Expand first card, then second card -> both stay open (no auto-collapse)
+    await savingsCard.locator('.monthly-category-header').click();
+    await expect(savingsCard.locator('.monthly-category-header')).toHaveAttribute('aria-expanded', 'true');
+    await expect(savingsCard.locator('.monthly-category-body')).toBeVisible();
+
+    await housingCard.locator('.monthly-category-header').click();
+    await expect(housingCard.locator('.monthly-category-header')).toHaveAttribute('aria-expanded', 'true');
+    await expect(housingCard.locator('.monthly-category-body')).toBeVisible();
+    await expect(savingsCard.locator('.monthly-category-body')).toBeVisible();
+
+    // Keyboard toggle with Enter/Space
+    await savingsCard.locator('.monthly-category-header').focus();
+    await page.keyboard.press('Enter');
+    await expect(savingsCard.locator('.monthly-category-header')).toHaveAttribute('aria-expanded', 'false');
+    await expect(savingsCard.locator('.monthly-category-body')).toBeHidden();
+    await page.keyboard.press('Space');
+    await expect(savingsCard.locator('.monthly-category-header')).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  test('edits category name and percentage inline live without losing focus and deletes via confirmation', async ({ page }) => {
+    await page.click('#btn-mode-monthly');
+    await page.fill('#monthly-income-input', '4000');
+
+    await addMonthlyCategoryViaUI(page, 'Savings', '12.5');
+    const card = page.locator('.monthly-category-card').first();
+
     await expect(card.locator('.monthly-cat-name')).toHaveText('Savings');
     await expect(card.locator('.monthly-cat-pct-badge')).toHaveText('12.5%');
     await expect(card.locator('.monthly-cat-allocated')).toHaveText('$500.00');
     await expect(card.locator('.monthly-cat-left')).toHaveText('$500.00');
 
-    // Edit category
-    await card.locator('.btn-edit-monthly-cat').click();
-    await page.fill('#monthly-cat-name', 'Investments');
-    await page.fill('#monthly-cat-pct', '15');
-    await page.click('#btn-save-monthly-cat');
-
+    // Inline edit name without losing focus
+    const nameInput = card.locator('.monthly-cat-edit-name');
+    await nameInput.click();
+    await nameInput.fill('Investments');
+    await expect(nameInput).toBeFocused();
     await expect(card.locator('.monthly-cat-name')).toHaveText('Investments');
+
+    // Empty name blur guard restores previous valid name
+    await nameInput.fill('   ');
+    await nameInput.blur();
+    await expect(nameInput).toHaveValue('Investments');
+    await expect(card.locator('.monthly-cat-name')).toHaveText('Investments');
+
+    // Inline edit percentage without losing focus
+    const pctInput = card.locator('.monthly-cat-edit-pct');
+    await pctInput.click();
+    await pctInput.fill('15');
+    await expect(pctInput).toBeFocused();
     await expect(card.locator('.monthly-cat-pct-badge')).toHaveText('15%');
     await expect(card.locator('.monthly-cat-allocated')).toHaveText('$600.00');
+    await expect(page.locator('#monthly-total-allocated')).toHaveText('$600.00');
+    await expect(page.locator('#monthly-total-left')).toHaveText('$600.00');
 
     // Delete category via confirmation modal
     await card.locator('.btn-delete-monthly-cat').click();
@@ -107,23 +165,20 @@ test.describe('Monthly Budget Planner', () => {
     await expect(page.locator('#monthly-empty-state')).toBeVisible();
   });
 
-  test('displays non-blocking allocation warnings for <100%, >100%, and 100%', async ({ page }) => {
+  test('displays non-blocking allocation warnings for <100%, =100%, and >100%', async ({ page }) => {
     await page.click('#btn-mode-monthly');
     await page.fill('#monthly-income-input', '5000');
 
-    // < 100% (60% allocated -> 40% unallocated = $2000.00)
     await addMonthlyCategoryViaUI(page, 'Needs', '60');
     await expect(page.locator('#monthly-allocation-banner')).toContainText('Unallocated: 40% ($2000.00)');
     await expect(page.locator('#monthly-total-left')).toHaveText('$3000.00');
     await expect(page.locator('#monthly-overview-unallocated-label')).toHaveText('Unallocated');
     await expect(page.locator('#monthly-overview-unallocated-value')).toHaveText('$2000.00');
 
-    // = 100% (add 40% -> 100% allocated)
     await addMonthlyCategoryViaUI(page, 'Wants', '40');
     await expect(page.locator('#monthly-allocation-banner')).toContainText('100% Allocated');
     await expect(page.locator('#monthly-overview-unallocated-value')).toHaveText('$0.00');
 
-    // > 100% (add 15% -> over-allocated by 15% = $750.00, non-blocking)
     await addMonthlyCategoryViaUI(page, 'Buffer', '15');
     await expect(page.locator('#monthly-allocation-banner')).toContainText('Over-allocated by 15% ($750.00)');
     await expect(page.locator('#monthly-overview-unallocated-label')).toHaveText('Over-allocated');
@@ -134,14 +189,12 @@ test.describe('Monthly Budget Planner', () => {
     await page.click('#btn-mode-monthly');
     await page.fill('#monthly-income-input', '4000');
 
-    // Needs: 50% = $2000, Wants: 30% = $1200 (20% unallocated = $800)
     await addMonthlyCategoryViaUI(page, 'Needs', '50');
     await addMonthlyCategoryViaUI(page, 'Wants', '30');
 
     const needsCard = page.locator('.monthly-category-card').nth(0);
     const wantsCard = page.locator('.monthly-category-card').nth(1);
 
-    // Add Rent ($1500) and Internet ($100) to Needs
     await needsCard.locator('.monthly-cost-name-input').fill('Rent');
     await needsCard.locator('.monthly-cost-amount-input').fill('1500');
     await needsCard.locator('.btn-add-monthly-cost').click();
@@ -180,14 +233,6 @@ test.describe('Monthly Budget Planner', () => {
     await expect(page.locator('#monthly-total-recurring')).toHaveText('$2970.00');
     await expect(page.locator('#monthly-overview-unallocated-value')).toHaveText('$800.00');
 
-    // Per-category overview breakdown
-    const overviewRows = page.locator('#monthly-overview-categories .monthly-overview-row');
-    await expect(overviewRows).toHaveCount(2);
-    await expect(overviewRows.nth(0)).toContainText('Needs');
-    await expect(overviewRows.nth(0)).toContainText('$380.00');
-    await expect(overviewRows.nth(1)).toContainText('Wants');
-    await expect(overviewRows.nth(1)).toContainText('-$150.00');
-
     // Delete Travel cost and verify Wants returns to under-budget
     await wantsCard.locator('.monthly-cost-row .btn-delete-cost').click();
     await expect(wantsCard).toHaveAttribute('data-over-budget', 'false');
@@ -195,8 +240,7 @@ test.describe('Monthly Budget Planner', () => {
     await expect(page.locator('#monthly-total-left')).toHaveText('$1580.00');
   });
 
-  test('reorders monthly categories via drag handle and persists across reload', async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 1200 });
+  test('reorders slim collapsed monthly categories via drag handle without expanding and persists across reload', async ({ page }) => {
     await page.click('#btn-mode-monthly');
     await page.fill('#monthly-income-input', '3000');
 
@@ -204,10 +248,14 @@ test.describe('Monthly Budget Planner', () => {
     await addMonthlyCategoryViaUI(page, 'Savings', '20');
     await addMonthlyCategoryViaUI(page, 'Fun', '30');
 
+    // Reload so all cards are slim & collapsed
+    await page.reload();
+    await page.click('#btn-mode-monthly');
+
     const firstCard = page.locator('.monthly-category-card').nth(0);
     const lastCard = page.locator('.monthly-category-card').nth(2);
 
-    await lastCard.scrollIntoViewIfNeeded();
+    await firstCard.scrollIntoViewIfNeeded();
     const handle = firstCard.locator('.drag-handle');
     const handleBox = await handle.boundingBox();
     const lastBox = await lastCard.boundingBox();
@@ -217,27 +265,27 @@ test.describe('Monthly Budget Planner', () => {
     await page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + handleBox.height / 2 + 12, { steps: 3 });
     await expect(firstCard).toHaveClass(/is-dragging/);
 
-    // Drag past the bottom card
     await page.mouse.move(
       handleBox.x + handleBox.width / 2,
-      lastBox.y + lastBox.height - 10,
+      lastBox.y + lastBox.height - 5,
       { steps: 10 }
     );
     await page.mouse.up();
     await expect(firstCard).not.toHaveClass(/is-dragging/);
 
+    // Dragging must not expand the card
+    await expect(firstCard.locator('.monthly-category-header')).toHaveAttribute('aria-expanded', 'false');
+
     const namesAfterDrag = await page.locator('.monthly-category-card .monthly-cat-name').allTextContents();
     expect(namesAfterDrag).toEqual(['Savings', 'Fun', 'Housing']);
 
-    // Reload and switch back to Monthly to verify persisted order & data
     await page.reload();
     await page.click('#btn-mode-monthly');
     const namesAfterReload = await page.locator('.monthly-category-card .monthly-cat-name').allTextContents();
     expect(namesAfterReload).toEqual(['Savings', 'Fun', 'Housing']);
-    await expect(page.locator('#monthly-income-input')).toHaveValue('3000');
   });
 
-  test('persists pocketpop_monthly schema cleanly without redundant derived metrics', async ({ page }) => {
+  test('persists pocketpop_monthly schema cleanly without expansion state or derived metrics', async ({ page }) => {
     await page.click('#btn-mode-monthly');
     await page.fill('#monthly-income-input', '2500');
     await addMonthlyCategoryViaUI(page, 'Bills', '40');
@@ -255,7 +303,6 @@ test.describe('Monthly Budget Planner', () => {
   });
 
   test('isolates Reset Monthly Plan and Daily Reset Budget', async ({ page }) => {
-    // 1. Populate Monthly data
     await page.click('#btn-mode-monthly');
     await page.fill('#monthly-income-input', '6000');
     await addMonthlyCategoryViaUI(page, 'Housing', '50');
@@ -263,7 +310,7 @@ test.describe('Monthly Budget Planner', () => {
     await page.locator('.monthly-cost-amount-input').fill('2000');
     await page.locator('.btn-add-monthly-cost').click();
 
-    // 2. Switch to Daily and verify Daily Reset Budget leaves pocketpop_monthly untouched
+    // Daily Reset Budget leaves pocketpop_monthly untouched
     await page.click('#btn-mode-daily');
     await expect(page.locator('#balance-display')).toHaveText('$18.00');
     await page.click('#btn-menu');
@@ -276,19 +323,17 @@ test.describe('Monthly Budget Planner', () => {
     expect(monthlyAfterDailyReset.income).toBe(6000);
     expect(monthlyAfterDailyReset.categories).toHaveLength(1);
 
-    // 3. Spend in Daily so Daily has non-default balance & transaction
     await page.fill('#tx-amount', '10');
     await page.fill('#tx-desc', 'Coffee');
     await page.click('#btn-spend');
     await expect(page.locator('#balance-display')).toHaveText('$20.00');
 
-    // 4. Switch to Monthly and trigger Reset Monthly Plan
+    // Reset Monthly Plan clears only pocketpop_monthly
     await page.click('#btn-mode-monthly');
     await page.click('#btn-monthly-reset');
     await expect(page.locator('#modal-confirm')).not.toHaveClass(/opacity-0/);
     await page.click('#btn-confirm-yes');
 
-    // Monthly is reset to blank slate
     await expect(page.locator('#monthly-income-input')).toHaveValue('');
     await expect(page.locator('#monthly-empty-state')).toBeVisible();
     await expect(page.locator('#monthly-total-left')).toHaveText('$0.00');
@@ -296,7 +341,6 @@ test.describe('Monthly Budget Planner', () => {
     const monthlyAfterReset = await page.evaluate(() => JSON.parse(localStorage.getItem('pocketpop_monthly')));
     expect(monthlyAfterReset).toEqual({ income: 0, categories: [] });
 
-    // Daily data is completely untouched
     await page.click('#btn-mode-daily');
     await expect(page.locator('#balance-display')).toHaveText('$20.00');
     const dailyAfterMonthlyReset = await page.evaluate(() => JSON.parse(localStorage.getItem('pocketpop_data')));

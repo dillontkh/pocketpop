@@ -37,7 +37,6 @@ const monthlyEls = {
     totalRecurring: document.getElementById('monthly-total-recurring'),
     unallocatedLabel: document.getElementById('monthly-overview-unallocated-label'),
     unallocatedValue: document.getElementById('monthly-overview-unallocated-value'),
-    overviewCategories: document.getElementById('monthly-overview-categories'),
 
     reorderHint: document.getElementById('monthly-reorder-hint'),
     btnAddCategory: document.getElementById('btn-monthly-add-cat'),
@@ -60,6 +59,7 @@ const monthlyEls = {
 let currentMode = 'daily';
 let editingCatId = null;
 let dragDropInitialized = false;
+const expandedCategoryIds = new Set(); // In-memory only; never persisted
 
 function escapeHtml(str) {
     return String(str || '')
@@ -118,7 +118,7 @@ export function renderMonthlyIncomeAndBanner(summary) {
     const banner = monthlyEls.allocationBanner;
     if (!banner) return;
 
-    banner.className = 'rounded-xl border-2 border-gray-800 px-3.5 py-2 text-xs sm:text-sm font-black flex items-center justify-center gap-2 text-center';
+    banner.className = 'rounded-xl border-2 border-gray-800 px-3 py-1.5 text-xs font-black flex items-center justify-center gap-1.5 text-center';
 
     if (summary.allocationStatus === 'exact') {
         banner.classList.add('bg-emerald-100', 'text-emerald-700');
@@ -186,44 +186,6 @@ export function renderMonthlyOverview(summary) {
             monthlyEls.unallocatedValue.classList.add('text-amber-700');
         }
     }
-
-    if (!monthlyEls.overviewCategories) return;
-    monthlyEls.overviewCategories.innerHTML = '';
-
-    if (summary.categories.length === 0) {
-        monthlyEls.overviewCategories.innerHTML = `
-            <div class="text-center text-xs font-bold text-gray-400 py-2">
-                No monthly categories added yet.
-            </div>
-        `;
-        return;
-    }
-
-    summary.categories.forEach(cat => {
-        const row = document.createElement('div');
-        row.className = 'monthly-overview-row bg-gray-50 rounded-xl border-2 border-gray-800 px-3 py-2 flex items-center justify-between gap-2';
-        row.dataset.id = cat.id;
-
-        const leftColor = cat.isOverBudget ? 'text-orange-500' : 'text-emerald-600';
-
-        row.innerHTML = `
-            <div class="min-w-0 flex-1">
-                <div class="flex items-center gap-1.5 min-w-0">
-                    <span class="font-black text-sm text-gray-800 truncate">${escapeHtml(cat.name)}</span>
-                    <span class="text-[11px] font-black bg-sky-200 border border-gray-800 rounded-md px-1.5 py-0.5 text-gray-800 shrink-0">${formatPercent(cat.percentage)}</span>
-                </div>
-                <div class="text-[11px] font-bold text-gray-500 mt-0.5 truncate">
-                    Alloc ${formatCurrency(cat.allocated)} · Rec ${formatCurrency(cat.recurringTotal)}
-                </div>
-            </div>
-            <div class="text-right shrink-0">
-                <div class="text-[10px] font-black uppercase tracking-wider text-gray-400">Left</div>
-                <div class="text-sm sm:text-base font-black ${leftColor}">${formatCurrency(cat.leftToSpend)}</div>
-            </div>
-        `;
-
-        monthlyEls.overviewCategories.appendChild(row);
-    });
 }
 
 function buildCostRowElement(catId, cost) {
@@ -316,7 +278,68 @@ function enterCostEditMode(row, catId, cost) {
     nameInput.focus();
 }
 
+function patchCategoryCardDisplay(card, catSummary) {
+    if (!card || !catSummary) return;
+
+    card.dataset.overBudget = String(catSummary.isOverBudget);
+
+    const header = card.querySelector('.monthly-category-header');
+    if (header) {
+        header.classList.toggle('bg-orange-50', catSummary.isOverBudget);
+        header.classList.toggle('bg-white', !catSummary.isOverBudget);
+    }
+
+    const nameEl = card.querySelector('.monthly-cat-name');
+    if (nameEl) nameEl.textContent = catSummary.name;
+
+    const pctEl = card.querySelector('.monthly-cat-pct-badge');
+    if (pctEl) pctEl.textContent = formatPercent(catSummary.percentage);
+
+    const allocEl = card.querySelector('.monthly-cat-allocated');
+    if (allocEl) allocEl.textContent = formatCurrency(catSummary.allocated);
+
+    const recEl = card.querySelector('.monthly-cat-recurring');
+    if (recEl) recEl.textContent = formatCurrency(catSummary.recurringTotal);
+
+    const leftEl = card.querySelector('.monthly-cat-left');
+    if (leftEl) {
+        leftEl.textContent = formatCurrency(catSummary.leftToSpend);
+        leftEl.classList.toggle('text-pink-600', catSummary.isOverBudget);
+        leftEl.classList.toggle('text-emerald-600', !catSummary.isOverBudget);
+    }
+
+    const progressBox = card.querySelector('.monthly-cat-progress-box');
+    if (progressBox) {
+        progressBox.classList.toggle('bg-orange-100', catSummary.isOverBudget);
+        progressBox.classList.toggle('bg-sky-50', !catSummary.isOverBudget);
+    }
+
+    const progressFill = card.querySelector('.monthly-cat-progress-fill');
+    if (progressFill) {
+        progressFill.style.width = `${catSummary.usagePercent}%`;
+        progressFill.classList.remove('bg-pink-500', 'bg-yellow-400', 'bg-green-400');
+        const barColor = catSummary.isOverBudget
+            ? 'bg-pink-500'
+            : (catSummary.usagePercent >= 80 ? 'bg-yellow-400' : 'bg-green-400');
+        progressFill.classList.add(barColor);
+    }
+
+    const overNotice = card.querySelector('.monthly-cat-over-notice');
+    const overText = card.querySelector('.monthly-cat-over-text');
+    if (overNotice && overText) {
+        overNotice.classList.toggle('hidden', !catSummary.isOverBudget);
+        overText.textContent = `Over budget by ${formatCurrency(Math.abs(catSummary.leftToSpend))}`;
+    }
+}
+
 export function renderMonthlyCategories(summary) {
+    const validIds = new Set(summary.categories.map(c => c.id));
+    for (const id of [...expandedCategoryIds]) {
+        if (!validIds.has(id)) {
+            expandedCategoryIds.delete(id);
+        }
+    }
+
     const hasCategories = summary.categories.length > 0;
 
     if (monthlyEls.emptyState) {
@@ -330,11 +353,14 @@ export function renderMonthlyCategories(summary) {
     monthlyEls.categoriesList.innerHTML = '';
 
     summary.categories.forEach(cat => {
+        const isExpanded = expandedCategoryIds.has(cat.id);
         const card = document.createElement('div');
-        card.className = 'monthly-category-card bg-white rounded-3xl toy-border toy-shadow p-4 flex flex-col gap-3';
+        card.className = 'monthly-category-card bg-white rounded-2xl toy-border toy-shadow-sm overflow-hidden flex flex-col';
         card.dataset.id = cat.id;
         card.dataset.overBudget = String(cat.isOverBudget);
+        card.dataset.expanded = String(isExpanded);
 
+        const headerBg = cat.isOverBudget ? 'bg-orange-50' : 'bg-white';
         const stripBg = cat.isOverBudget ? 'bg-orange-100' : 'bg-sky-50';
         const leftColor = cat.isOverBudget ? 'text-pink-600' : 'text-emerald-600';
         const barColor = cat.isOverBudget
@@ -342,75 +368,85 @@ export function renderMonthlyCategories(summary) {
             : (cat.usagePercent >= 80 ? 'bg-yellow-400' : 'bg-green-400');
 
         card.innerHTML = `
-            <!-- Card Header -->
-            <div class="flex items-center justify-between gap-2">
+            <!-- Slim Accordion Header -->
+            <div class="monthly-category-header ${headerBg} px-3 py-2.5 flex items-center justify-between gap-2 cursor-pointer select-none" role="button" tabindex="0" aria-expanded="${isExpanded}">
                 <div class="flex items-center gap-2 min-w-0 flex-1">
                     <div class="drag-handle cursor-grab active:cursor-grabbing text-gray-400 hover:text-gray-700 p-1 rounded-lg flex items-center justify-center select-none touch-none shrink-0" title="Drag to reorder" aria-label="Drag to reorder">
                         <i data-lucide="grip-vertical" class="w-4 h-4" stroke-width="2.5"></i>
                     </div>
-                    <h3 class="monthly-cat-name font-black text-lg text-gray-900 truncate">${escapeHtml(cat.name)}</h3>
-                    <span class="monthly-cat-pct-badge text-xs font-black bg-yellow-300 border-2 border-gray-800 rounded-lg px-2 py-0.5 text-gray-900 shrink-0">${formatPercent(cat.percentage)}</span>
+                    <div class="min-w-0 flex-1">
+                        <div class="flex items-center gap-1.5 min-w-0">
+                            <h3 class="monthly-cat-name font-black text-base text-gray-900 truncate">${escapeHtml(cat.name)}</h3>
+                            <span class="monthly-cat-pct-badge text-[11px] font-black bg-yellow-300 border-2 border-gray-800 rounded-md px-1.5 py-0.5 text-gray-900 shrink-0 leading-none">${formatPercent(cat.percentage)}</span>
+                        </div>
+                        <div class="text-[11px] font-bold text-gray-500 mt-0.5 truncate">
+                            Alloc <span class="monthly-cat-allocated">${formatCurrency(cat.allocated)}</span> · Rec <span class="monthly-cat-recurring">${formatCurrency(cat.recurringTotal)}</span>
+                        </div>
+                    </div>
                 </div>
-                <div class="flex items-center gap-1 shrink-0">
-                    <button type="button" class="btn-edit-monthly-cat p-1.5 rounded-xl bg-gray-100 hover:bg-yellow-200 border-2 border-gray-800 text-gray-700 transition-colors" title="Edit category" aria-label="Edit category">
-                        <i data-lucide="pencil" class="w-4 h-4" stroke-width="2.5"></i>
-                    </button>
-                    <button type="button" class="btn-delete-monthly-cat p-1.5 rounded-xl bg-gray-100 hover:bg-pink-100 border-2 border-gray-800 text-pink-600 transition-colors" title="Delete category" aria-label="Delete category">
+                <div class="flex items-center gap-2 shrink-0">
+                    <div class="text-right">
+                        <div class="text-[9px] font-black uppercase tracking-wider text-gray-400 leading-none">Left</div>
+                        <div class="monthly-cat-left text-sm sm:text-base font-black ${leftColor} leading-tight">${formatCurrency(cat.leftToSpend)}</div>
+                    </div>
+                    <div class="monthly-cat-chevron text-gray-500 transition-transform duration-200 ${isExpanded ? 'rotate-180' : ''}">
+                        <i data-lucide="chevron-down" class="w-4 h-4" stroke-width="3"></i>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Expanded Dropdown Body -->
+            <div class="monthly-category-body ${isExpanded ? '' : 'hidden'} border-t-2 border-gray-800 p-3 flex flex-col gap-3 bg-white">
+                <!-- Inline Category Name, % & Delete -->
+                <div class="flex items-center gap-2">
+                    <div class="flex-1 min-w-0">
+                        <label class="sr-only">Category Name</label>
+                        <input type="text" class="monthly-cat-edit-name w-full bg-gray-50 focus:bg-white rounded-xl border-2 border-gray-800 text-sm font-black px-3 py-1.5 outline-none" value="${escapeHtml(cat.name)}" maxlength="24" placeholder="Category name" aria-label="Category Name">
+                    </div>
+                    <div class="relative w-20 shrink-0">
+                        <input type="number" class="monthly-cat-edit-pct w-full bg-gray-50 focus:bg-white rounded-xl border-2 border-gray-800 text-sm font-black py-1.5 pl-2 pr-6 text-right outline-none" value="${cat.percentage}" min="0" step="any" inputmode="decimal" aria-label="Allocation Percentage">
+                        <span class="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-black text-gray-400">%</span>
+                    </div>
+                    <button type="button" class="btn-delete-monthly-cat p-2 rounded-xl bg-gray-100 hover:bg-pink-100 border-2 border-gray-800 text-pink-600 transition-colors shrink-0" title="Delete category" aria-label="Delete category">
                         <i data-lucide="trash-2" class="w-4 h-4" stroke-width="2.5"></i>
                     </button>
                 </div>
-            </div>
 
-            <!-- Metrics & Progress Strip -->
-            <div class="monthly-cat-metrics ${stripBg} rounded-2xl border-2 border-gray-800 p-3 flex flex-col gap-2">
-                <div class="grid grid-cols-3 gap-2 text-center">
-                    <div class="min-w-0">
-                        <div class="text-[10px] font-black uppercase tracking-wider text-gray-500">Allocated</div>
-                        <div class="monthly-cat-allocated text-sm font-black text-gray-900 truncate">${formatCurrency(cat.allocated)}</div>
+                <!-- Progress Bar & Over-Budget Banner -->
+                <div class="monthly-cat-progress-box ${stripBg} rounded-xl border-2 border-gray-800 p-2.5 flex flex-col gap-1.5">
+                    <div class="w-full h-2.5 bg-white rounded-full border-2 border-gray-800 overflow-hidden">
+                        <div class="monthly-cat-progress-fill h-full ${barColor} transition-all duration-200" style="width: ${cat.usagePercent}%"></div>
                     </div>
-                    <div class="min-w-0">
-                        <div class="text-[10px] font-black uppercase tracking-wider text-gray-500">Recurring</div>
-                        <div class="monthly-cat-recurring text-sm font-black text-gray-900 truncate">${formatCurrency(cat.recurringTotal)}</div>
-                    </div>
-                    <div class="min-w-0">
-                        <div class="text-[10px] font-black uppercase tracking-wider text-gray-500">Left to Spend</div>
-                        <div class="monthly-cat-left text-sm font-black ${leftColor} truncate">${formatCurrency(cat.leftToSpend)}</div>
-                    </div>
-                </div>
-                <div class="w-full h-3 bg-white rounded-full border-2 border-gray-800 overflow-hidden">
-                    <div class="h-full ${barColor} transition-all duration-200" style="width: ${cat.usagePercent}%"></div>
-                </div>
-                ${cat.isOverBudget ? `
-                    <div class="text-[11px] font-black text-pink-600 flex items-center justify-center gap-1">
+                    <div class="monthly-cat-over-notice ${cat.isOverBudget ? '' : 'hidden'} text-[11px] font-black text-pink-600 flex items-center justify-center gap-1">
                         <i data-lucide="alert-circle" class="w-3.5 h-3.5 shrink-0" stroke-width="2.5"></i>
-                        <span>Over budget by ${formatCurrency(Math.abs(cat.leftToSpend))}</span>
+                        <span class="monthly-cat-over-text">Over budget by ${formatCurrency(Math.abs(cat.leftToSpend))}</span>
                     </div>
-                ` : ''}
-            </div>
-
-            <!-- Recurring Costs List -->
-            <div class="flex flex-col gap-2">
-                <div class="flex items-center justify-between px-0.5">
-                    <span class="text-[11px] font-black uppercase tracking-wider text-gray-500">Recurring Costs</span>
-                    <span class="text-[11px] font-bold text-gray-400">${cat.costs.length} ${cat.costs.length === 1 ? 'item' : 'items'}</span>
                 </div>
-                <div class="monthly-costs-list flex flex-col gap-1.5"></div>
-            </div>
 
-            <!-- Inline Add Cost Form -->
-            <form class="monthly-add-cost-form flex flex-col gap-1.5 pt-1 border-t-2 border-gray-100">
-                <div class="flex items-center gap-2">
-                    <input type="text" class="monthly-cost-name-input flex-1 min-w-0 bg-gray-50 focus:bg-white rounded-xl border-2 border-gray-800 text-sm font-bold px-3 py-2 outline-none" placeholder="Bill name (e.g. Rent)" maxlength="30">
-                    <div class="relative w-24 shrink-0">
-                        <span class="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-black text-gray-400">$</span>
-                        <input type="number" class="monthly-cost-amount-input w-full bg-gray-50 focus:bg-white rounded-xl border-2 border-gray-800 text-sm font-black py-2 pl-5 pr-2 text-right outline-none" placeholder="0" min="0" step="any" inputmode="decimal">
+                <!-- Recurring Costs List -->
+                <div class="flex flex-col gap-1.5">
+                    <div class="flex items-center justify-between px-0.5">
+                        <span class="text-[11px] font-black uppercase tracking-wider text-gray-500">Recurring Costs</span>
+                        <span class="text-[11px] font-bold text-gray-400">${cat.costs.length} ${cat.costs.length === 1 ? 'item' : 'items'}</span>
                     </div>
-                    <button type="submit" class="btn-add-monthly-cost bg-green-400 hover:bg-green-300 text-gray-900 rounded-xl border-2 border-gray-800 toy-shadow-sm toy-interactive-sm px-3 py-2 text-xs font-black shrink-0">
-                        Add
-                    </button>
+                    <div class="monthly-costs-list flex flex-col gap-1.5"></div>
                 </div>
-                <div class="monthly-cost-error text-xs font-bold text-pink-600 hidden px-1"></div>
-            </form>
+
+                <!-- Inline Add Cost Form -->
+                <form class="monthly-add-cost-form flex flex-col gap-1.5 pt-1 border-t-2 border-gray-100">
+                    <div class="flex items-center gap-2">
+                        <input type="text" class="monthly-cost-name-input flex-1 min-w-0 bg-gray-50 focus:bg-white rounded-xl border-2 border-gray-800 text-sm font-bold px-3 py-2 outline-none" placeholder="Bill name (e.g. Rent)" maxlength="30">
+                        <div class="relative w-24 shrink-0">
+                            <span class="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-black text-gray-400">$</span>
+                            <input type="number" class="monthly-cost-amount-input w-full bg-gray-50 focus:bg-white rounded-xl border-2 border-gray-800 text-sm font-black py-2 pl-5 pr-2 text-right outline-none" placeholder="0" min="0" step="any" inputmode="decimal">
+                        </div>
+                        <button type="submit" class="btn-add-monthly-cost bg-green-400 hover:bg-green-300 text-gray-900 rounded-xl border-2 border-gray-800 toy-shadow-sm toy-interactive-sm px-3 py-2 text-xs font-black shrink-0">
+                            Add
+                        </button>
+                    </div>
+                    <div class="monthly-cost-error text-xs font-bold text-pink-600 hidden px-1"></div>
+                </form>
+            </div>
         `;
 
         // Populate recurring costs
@@ -423,17 +459,96 @@ export function renderMonthlyCategories(summary) {
             });
         }
 
-        // Category edit & delete
-        card.querySelector('.btn-edit-monthly-cat').addEventListener('click', () => {
-            openMonthlyCategoryModal(cat.id);
+        // Accordion toggle (no auto-collapse; multiple cards can stay open)
+        const headerEl = card.querySelector('.monthly-category-header');
+        const bodyEl = card.querySelector('.monthly-category-body');
+        const chevronEl = card.querySelector('.monthly-cat-chevron');
+        const dragHandleEl = card.querySelector('.drag-handle');
+
+        if (dragHandleEl) {
+            dragHandleEl.addEventListener('click', (e) => e.stopPropagation());
+        }
+
+        const toggleAccordion = () => {
+            const nextExpanded = !expandedCategoryIds.has(cat.id);
+            if (nextExpanded) {
+                expandedCategoryIds.add(cat.id);
+            } else {
+                expandedCategoryIds.delete(cat.id);
+            }
+            card.dataset.expanded = String(nextExpanded);
+            headerEl.setAttribute('aria-expanded', String(nextExpanded));
+            bodyEl.classList.toggle('hidden', !nextExpanded);
+            if (chevronEl) {
+                chevronEl.classList.toggle('rotate-180', nextExpanded);
+            }
+        };
+
+        headerEl.addEventListener('click', (e) => {
+            if (e.target.closest('.drag-handle')) return;
+            toggleAccordion();
         });
 
+        headerEl.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                toggleAccordion();
+            }
+        });
+
+        // Live inline Category Name & Percentage editing (in-place patching, never re-renders list)
+        const editNameInput = card.querySelector('.monthly-cat-edit-name');
+        const editPctInput = card.querySelector('.monthly-cat-edit-pct');
+
+        editNameInput.addEventListener('input', () => {
+            const trimmed = editNameInput.value.trim();
+            if (!trimmed) return;
+            const currentCat = monthlyState.categories.find(c => c.id === cat.id);
+            if (!currentCat) return;
+            updateMonthlyCategory(cat.id, trimmed, currentCat.percentage);
+            const updatedSummary = getMonthlySummary();
+            renderMonthlyIncomeAndBanner(updatedSummary);
+            renderMonthlyOverview(updatedSummary);
+            const updatedCatSummary = updatedSummary.categories.find(c => c.id === cat.id);
+            patchCategoryCardDisplay(card, updatedCatSummary);
+        });
+
+        editNameInput.addEventListener('blur', () => {
+            if (!editNameInput.value.trim()) {
+                const currentCat = monthlyState.categories.find(c => c.id === cat.id);
+                if (currentCat) {
+                    editNameInput.value = currentCat.name;
+                }
+            }
+        });
+
+        editPctInput.addEventListener('input', () => {
+            const raw = editPctInput.value.trim();
+            const val = raw === '' ? 0 : parseFloat(raw);
+            if (isNaN(val) || val < 0) return;
+            const currentCat = monthlyState.categories.find(c => c.id === cat.id);
+            if (!currentCat) return;
+            updateMonthlyCategory(cat.id, currentCat.name, val);
+            const updatedSummary = getMonthlySummary();
+            renderMonthlyIncomeAndBanner(updatedSummary);
+            renderMonthlyOverview(updatedSummary);
+            const updatedCatSummary = updatedSummary.categories.find(c => c.id === cat.id);
+            patchCategoryCardDisplay(card, updatedCatSummary);
+            if (window.lucide) {
+                window.lucide.createIcons();
+            }
+        });
+
+        // Delete Category
         card.querySelector('.btn-delete-monthly-cat').addEventListener('click', () => {
+            const currentCat = monthlyState.categories.find(c => c.id === cat.id);
+            const displayName = currentCat ? currentCat.name : cat.name;
             openCustomConfirm({
                 title: 'Delete Category?',
-                message: `This will remove "${cat.name}" and its recurring costs from your monthly plan.`,
+                message: `This will remove "${displayName}" and its recurring costs from your monthly plan.`,
                 confirmLabel: 'Delete',
                 onConfirm: () => {
+                    expandedCategoryIds.delete(cat.id);
                     deleteMonthlyCategory(cat.id);
                     renderMonthlyView();
                 }
@@ -537,7 +652,10 @@ function handleSaveMonthlyCategory() {
     if (editingCatId) {
         updateMonthlyCategory(editingCatId, name, pct);
     } else {
-        addMonthlyCategory(name, pct);
+        const created = addMonthlyCategory(name, pct);
+        if (created) {
+            expandedCategoryIds.add(created.id);
+        }
     }
 
     closeMonthlyCategoryModal();
@@ -559,6 +677,7 @@ function initMonthlyDragDrop() {
         if (!card) return;
 
         e.preventDefault();
+        e.stopPropagation();
         draggedItem = card;
 
         try {
@@ -745,6 +864,7 @@ export function initMonthly() {
                 message: 'This will clear your monthly income, categories, and recurring costs. Your daily budget will not be affected.',
                 confirmLabel: 'Reset Plan',
                 onConfirm: () => {
+                    expandedCategoryIds.clear();
                     resetMonthlyData();
                     if (monthlyEls.incomeInput) monthlyEls.incomeInput.value = '';
                     renderMonthlyView();

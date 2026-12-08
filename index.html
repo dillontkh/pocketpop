@@ -170,58 +170,47 @@
         </div>
 
         <!-- MONTHLY PLANNER VIEW -->
-        <main id="view-monthly" class="flex-1 overflow-y-auto px-4 pt-2 pb-10 hidden">
-            <div class="max-w-2xl mx-auto w-full flex flex-col gap-4">
+        <main id="view-monthly" class="flex-1 overflow-y-auto px-4 pt-1 pb-10 hidden">
+            <div class="max-w-2xl mx-auto w-full flex flex-col gap-3.5">
 
-                <!-- Monthly Income & Allocation Card -->
-                <section id="monthly-income-card" class="bg-white rounded-3xl toy-border toy-shadow p-4 sm:p-5 flex flex-col gap-3">
+                <!-- Combined Monthly Income + Overview Card -->
+                <section id="monthly-summary-card" class="bg-white rounded-3xl toy-border toy-shadow p-3.5 sm:p-4 flex flex-col gap-2.5">
                     <div class="flex items-center justify-between gap-2">
                         <label for="monthly-income-input" class="text-xs font-black uppercase tracking-widest text-gray-500">Monthly Income</label>
                         <span class="text-[11px] font-bold text-gray-400">Saved automatically</span>
                     </div>
                     <div class="relative">
                         <span class="absolute left-4 top-1/2 -translate-y-1/2 text-2xl font-black text-gray-300">$</span>
-                        <input type="number" id="monthly-income-input" placeholder="0" min="0" step="any" inputmode="decimal" class="w-full bg-gray-50 rounded-2xl toy-border toy-shadow-sm text-3xl font-black p-3 pl-10 text-center outline-none focus:bg-white transition-colors">
+                        <input type="number" id="monthly-income-input" placeholder="0" min="0" step="any" inputmode="decimal" class="w-full bg-gray-50 rounded-2xl toy-border toy-shadow-sm text-2xl sm:text-3xl font-black py-2 sm:py-2.5 pl-10 text-center outline-none focus:bg-white transition-colors">
                     </div>
-                    <div id="monthly-allocation-banner" class="rounded-xl border-2 border-gray-800 px-3.5 py-2 text-xs sm:text-sm font-black flex items-center justify-center gap-2 text-center bg-yellow-200 text-gray-900">
+                    <div id="monthly-allocation-banner" class="rounded-xl border-2 border-gray-800 px-3 py-1.5 text-xs font-black flex items-center justify-center gap-1.5 text-center bg-yellow-200 text-gray-900">
                         <!-- Rendered dynamically -->
                     </div>
-                </section>
 
-                <!-- Left-to-Spend Overview Card -->
-                <section id="monthly-overview-card" class="bg-white rounded-3xl toy-border toy-shadow p-4 sm:p-5 flex flex-col gap-3.5">
-                    <div class="flex items-center justify-between">
-                        <h2 class="text-xs font-black uppercase tracking-widest text-gray-500">Monthly Overview</h2>
-                    </div>
+                    <div id="monthly-overview-hero" class="p-3 sm:p-3.5 rounded-2xl border-[3px] border-gray-800 bg-sky-100 flex flex-col items-center gap-1.5 transition-colors">
+                        <span class="text-[10px] font-black uppercase tracking-wider text-gray-600">Total Left to Spend</span>
+                        <div id="monthly-total-left" class="text-3xl sm:text-4xl font-black tracking-tight text-gray-800">$0.00</div>
 
-                    <div id="monthly-overview-hero" class="p-4 rounded-2xl border-[3px] border-gray-800 bg-sky-100 flex flex-col items-center gap-2 transition-colors">
-                        <span class="text-[11px] font-black uppercase tracking-wider text-gray-600">Total Left to Spend</span>
-                        <div id="monthly-total-left" class="text-4xl sm:text-5xl font-black tracking-tight text-gray-800">$0.00</div>
-
-                        <div class="w-full pt-2.5 border-t-2 border-gray-800/15 grid grid-cols-3 gap-2 text-center">
+                        <div class="w-full pt-2 border-t-2 border-gray-800/15 grid grid-cols-3 gap-2 text-center">
                             <div class="flex flex-col items-center min-w-0">
                                 <span class="text-[10px] font-black uppercase tracking-wider text-gray-500">Allocated</span>
-                                <span id="monthly-total-allocated" class="text-sm sm:text-base font-black text-gray-800 truncate max-w-full">$0.00</span>
+                                <span id="monthly-total-allocated" class="text-sm font-black text-gray-800 truncate max-w-full">$0.00</span>
                                 <span id="monthly-total-allocated-pct" class="text-[10px] font-bold text-gray-500">0%</span>
                             </div>
                             <div class="flex flex-col items-center min-w-0">
                                 <span class="text-[10px] font-black uppercase tracking-wider text-gray-500">Recurring</span>
-                                <span id="monthly-total-recurring" class="text-sm sm:text-base font-black text-gray-800 truncate max-w-full">$0.00</span>
+                                <span id="monthly-total-recurring" class="text-sm font-black text-gray-800 truncate max-w-full">$0.00</span>
                             </div>
                             <div class="flex flex-col items-center min-w-0">
                                 <span id="monthly-overview-unallocated-label" class="text-[10px] font-black uppercase tracking-wider text-gray-500">Unallocated</span>
-                                <span id="monthly-overview-unallocated-value" class="text-sm sm:text-base font-black text-gray-800 truncate max-w-full">$0.00</span>
+                                <span id="monthly-overview-unallocated-value" class="text-sm font-black text-gray-800 truncate max-w-full">$0.00</span>
                             </div>
                         </div>
-                    </div>
-
-                    <div id="monthly-overview-categories" class="flex flex-col gap-2">
-                        <!-- Compact per-category summary rows rendered dynamically -->
                     </div>
                 </section>
 
                 <!-- Categories & Recurring Costs Section -->
-                <section id="monthly-categories-section" class="flex flex-col gap-3">
+                <section id="monthly-categories-section" class="flex flex-col gap-2.5">
                     <div class="flex items-center justify-between gap-2 px-1">
                         <div class="flex flex-col">
                             <h2 class="text-lg font-black text-gray-800 leading-tight">Categories</h2>
@@ -244,8 +233,8 @@
                         </button>
                     </div>
 
-                    <!-- Draggable Category Cards -->
-                    <div id="monthly-categories-list" class="flex flex-col gap-4 relative">
+                    <!-- Draggable Slim Accordion Category Cards -->
+                    <div id="monthly-categories-list" class="flex flex-col gap-2.5 relative">
                         <!-- Category cards rendered dynamically -->
                     </div>
                 </section>
